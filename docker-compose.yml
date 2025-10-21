@@ -1,0 +1,257 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.2
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.2
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: "1"
+      KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
+      # listeners: internal cluster listener and a host-facing listener for localhost access
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092"
+      # advertised listeners (in-network and host). Host clients should use localhost:29092
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092"
+      # map listener names to security protocols
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+      # inter-broker communication listener
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server kafka:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Services (built from local Dockerfiles in ./services/*)
+  auth-service:
+    build:
+      context: ./services/auth-service
+    container_name: auth-service
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_TOPIC=user-events
+      - REDIS_URL=redis://redis:6379
+      # point auth-service to the MySQL service for auth storage (using payment-db for dev)
+      - DATABASE_URL=mysql://payment:paymentpass@payment-db:3306/payment_db
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  product-service:
+    build:
+      context: ./services/product-service
+    container_name: product-service
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_TOPIC=product-events
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=mongodb://product:prodpass@product-mongo:27017/product_db
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  inventory-service:
+    build:
+      context: ./services/inventory-service
+    container_name: inventory-service
+    ports:
+      - "3003:3003"
+    environment:
+      - PORT=3003
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_TOPIC=inventory-events
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  order-service:
+    build:
+      context: ./services/order-service
+    container_name: order-service
+    ports:
+      - "3004:3004"
+    environment:
+      - PORT=3004
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_TOPIC=order-events
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  payment-service:
+    build:
+      context: ./services/payment-service
+    container_name: payment-service
+    ports:
+      - "3005:3005"
+    environment:
+      - PORT=3005
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_TOPIC=payment-events
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=mysql://payment:paymentpass@payment-db:3306/payment_db
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  invoice-service:
+    build:
+      context: ./services/invoice-service
+    container_name: invoice-service
+    ports:
+      - "3006:3006"
+    environment:
+      - PORT=3006
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_TOPIC=invoice-events
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+    container_name: notification-service
+    ports:
+      - "3007:3007"
+    environment:
+      - PORT=3007
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_TOPIC=notification-events
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  analytics-service:
+    build:
+      context: ./services/analytics-service
+    container_name: analytics-service
+    ports:
+      - "3008:3008"
+    environment:
+      - PORT=3008
+      - KAFKA_BROKERS=kafka:9092
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  supplier-service:
+    build:
+      context: ./services/supplier-service
+    container_name: supplier-service
+    ports:
+      - "3009:3009"
+    environment:
+      - PORT=3009
+      - KAFKA_BROKERS=kafka:9092
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  audit-service:
+    build:
+      context: ./services/audit-service
+    container_name: audit-service
+    ports:
+      - "3010:3010"
+    environment:
+      - PORT=3010
+      - KAFKA_BROKERS=kafka:9092
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - kafka
+      - redis
+    restart: unless-stopped
+
+  # Development databases for services
+  auth-mongo:
+    image: mongo:6.0
+    container_name: auth-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: auth
+      MONGO_INITDB_ROOT_PASSWORD: authpass
+      MONGO_INITDB_DATABASE: auth_db
+    volumes:
+      - auth-mongo-data:/data/db
+    ports:
+      - "27017:27017"
+
+  product-mongo:
+    image: mongo:6.0
+    container_name: product-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: product
+      MONGO_INITDB_ROOT_PASSWORD: prodpass
+      MONGO_INITDB_DATABASE: product_db
+    volumes:
+      - product-mongo-data:/data/db
+    ports:
+      - "27018:27017"
+
+  payment-db:
+    image: mysql:8.0
+    container_name: payment-db
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: payment_db
+      MYSQL_USER: payment
+      MYSQL_PASSWORD: paymentpass
+    ports:
+      - "3306:3306"
+    volumes:
+      - payment-db-data:/var/lib/mysql
+
+networks:
+  default:
+    name: smart-inventory-network
+
+volumes:
+  auth-mongo-data:
+  product-mongo-data:
+  payment-db-data:
